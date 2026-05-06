@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bridge Street Wise Cash Management Prototype</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --line: #dbe4ee;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #0f766e;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --warn-bg: #ffedd5;
+      --warn-text: #92400e;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, Segoe UI, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .container { max-width: 1240px; margin: 0 auto; padding: 20px; }
+    h1 { margin: 0 0 4px; }
+    .subtitle { margin: 0 0 14px; color: var(--muted); }
+
+    .grid { display: grid; gap: 12px; }
+    .top-cards { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .totals-grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .label { color: var(--muted); font-size: 0.84rem; }
+    .value { font-size: 1.1rem; font-weight: 700; }
+
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    input, select {
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-danger { background: #b91c1c; color: #fff; }
+    .btn-soft { background: #e2e8f0; }
+
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+    .hidden { display: none !important; }
+
+    .table-wrap {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      max-height: 440px;
+      overflow: auto;
+      background: #fff;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { position: sticky; top: 0; background: #f8fafc; text-align: left; }
+
+    .right { text-align: right; }
+    .pill {
+      display: inline-block;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.74rem;
+      margin: 1px;
+      background: #f8fafc;
+    }
+
+    .ok { background: var(--ok-bg); color: var(--ok-text); }
+    .warn { background: var(--warn-bg); color: var(--warn-text); }
+    .err { background: var(--err-bg); color: var(--err-text); }
+
+    .message { margin-top: 8px; padding: 10px; border-radius: 10px; }
+    .small { color: var(--muted); font-size: 0.84rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Bridge Street Wise Cash Management Prototype</h1>
+    <p class="subtitle">Cash-based Wise CSV reporting prototype</p>
+
+    <div class="grid top-cards" id="topCards"></div>
+
+    <section class="card">
+      <h3 style="margin-top:0">Upload Wise CSV statement</h3>
+      <p class="small">Upload a Wise CSV bank statement for Bridge Street.</p>
+      <p class="small">Future Wise statements will use the same Wise CSV structure and mostly recurring transaction patterns, but dates, amounts, payment references, and some suppliers may change each month. The app should learn from recurring patterns later, but must not hard-code one specific statement.</p>
+      <div class="row">
+        <input id="csvFile" type="file" accept=".csv,text/csv" />
+        <button id="importBtn" class="btn-primary">Import CSV</button>
+        <button id="resetBtn" class="btn-danger">Reset demo data</button>
+      </div>
+      <div id="uploadMessage"></div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-top:0">Imported statements</h3>
+      <div class="table-wrap"><table id="batchesTable"></table></div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-top:0">Selected statement summary</h3>
+      <div id="summary"></div>
+    </section>
+
+    <section class="card">
+      <div class="tabs">
+        <button class="tab-btn btn-soft active" data-tab="categorisedTab">Categorised Transactions</button>
+        <button class="tab-btn btn-soft" data-tab="needsReviewTab">Needs Review</button>
+        <button class="tab-btn btn-soft" data-tab="normalisedTab">Normalised Transactions</button>
+        <button class="tab-btn btn-soft" data-tab="rawRowsTab">Raw Rows</button>
+        <button class="tab-btn btn-soft" data-tab="rulesTab">Rules Library</button>
+        <button class="tab-btn btn-soft" data-tab="debugTab">Developer/debug view</button>
+        <button class="tab-btn btn-soft" data-tab="futureTab">Future Phases</button>
+      </div>
+
+      <div id="categorisedTab">
+        <div class="row">
+          <select id="batchSelect"></select>
+          <input id="catSearch" placeholder="Search counterparty/reference/description" />
+          <select id="catCategory"><option value="all">All categories</option></select>
+          <select id="catSubcategory"><option value="all">All subcategories</option></select>
+          <select id="catStatus"><option value="all">All statuses</option><option>Auto categorised</option><option>Needs Review</option></select>
+          <select id="catConfidence"><option value="all">All confidence</option><option value="high">High confidence</option><option value="medium">Medium confidence</option><option value="low">Low confidence</option></select>
+          <select id="catFlow"><option value="all">All flows</option><option value="in">Money in</option><option value="out">Money out</option></select>
+          <button id="clearCatFilters" class="btn-soft">Clear filters</button>
+        </div>
+
+        <div id="categorisedTopCards" class="grid totals-grid" style="margin-top:8px"></div>
+
+        <h4>Category summary</h4>
+        <div class="table-wrap"><table id="categorySummaryTable"></table></div>
+
+        <h4>Categorised transactions</h4>
+        <div class="table-wrap"><table id="categorisedTable"></table></div>
+      </div>
+
+      <div id="needsReviewTab" class="hidden">
+        <p class="small">Editing and rule learning will be added in Phase 4.</p>
+        <div id="needsReviewTotals" class="message warn"></div>
+        <div class="table-wrap"><table id="needsReviewTable"></table></div>
+      </div>
+
+      <div id="normalisedTab" class="hidden">
+        <div class="table-wrap"><table id="normalisedTable"></table></div>
+      </div>
+
+      <div id="rawRowsTab" class="hidden">
+        <div class="table-wrap"><table id="rawRowsTable"></table></div>
+      </div>
+
+      <div id="rulesTab" class="hidden">
+        <p class="small">These are reusable pattern-based rules. Uploaded statements are used only for testing. The app must not hard-code one month’s transactions, row numbers, amounts, TransferWise IDs, or filenames.</p>
+        <div class="table-wrap"><table id="rulesTable"></table></div>
+      </div>
+
+      <div id="debugTab" class="hidden">
+        <details>
+          <summary>Developer/debug view</summary>
+          <pre id="debugJson" style="white-space: pre-wrap"></pre>
+        </details>
+      </div>
+
+      <div id="futureTab" class="hidden">
+        <ul>
+          <li>Phase 4: Needs Review workflow</li>
+          <li>Phase 5: monthly cash summary</li>
+          <li>Phase 6: Excel export</li>
+          <li>Phase 7: dashboard</li>
+          <li>Phase 8: multi-clinic support later if needed</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+<script>
+  // 1) Constants
+  const STORAGE_KEY = 'bridge-street-wise-cash-prototype-v4-readable-data';
+  const STORAGE_VERSION_KEY = 'bridge-street-wise-cash-prototype-version';
+  const STORAGE_VERSION = 'phase3-readable-v5';
+
+  const REQUIRED_HEADERS = [
+    'TransferWise ID', 'Date', 'Amount', 'Currency', 'Description',
+    'Payment Reference', 'Running Balance', 'Payer Name', 'Payee Name',
+    'Merchant', 'Card Last Four Digits', 'Card Holder Full Name', 'Total fees'
+  ];
+
+  const CORE_REQUIRED_ROW_FIELDS = ['TransferWise ID', 'Date', 'Amount', 'Currency'];
+  const PROTOTYPE_PREFIXES = ['bridge-street', 'wise', 'wise-cash', 'bridgeStreet', 'prototype'];
+
+  // 2) Rule Library (readable objects)
+  const RULES = [
+    { id:'income-worldpay-ref', name:'Worldpay income (reference)', priority:10, matchField:'paymentReference', matchType:'contains', matchValue:'WORLDPAY', category:'Income', subcategory:'Card takings - Worldpay', confidence:0.99, autoApply:true, reason:'Payment reference contains WORLDPAY.' },
+    { id:'income-worldpay-desc', name:'Worldpay income (description)', priority:11, matchField:'description', matchType:'contains', matchValue:'WORLDPAY', category:'Income', subcategory:'Card takings - Worldpay', confidence:0.99, autoApply:true, reason:'Description contains WORLDPAY.' },
+    { id:'income-stripe-counterparty', name:'Stripe income', priority:12, matchField:'counterparty', matchType:'contains', matchValue:'Stripe Payments UK Ltd', category:'Income', subcategory:'Card takings - Stripe', confidence:0.99, autoApply:true, reason:'Stripe payment detected.' },
+    { id:'income-nss', name:'NSS income', priority:13, matchField:'counterparty', matchType:'contains', matchValue:'NSS', category:'Income', subcategory:'NHS/NSS income', confidence:0.98, autoApply:true, reason:'NSS/NHS income detected.' },
+    { id:'income-gdp', name:'Independent Care / GDP', priority:14, matchField:'paymentReference', matchType:'starts_with', matchValue:'GDP-', category:'Income', subcategory:'Finance patient income - Independent Care / GDP', confidence:0.98, autoApply:true, reason:'Independent Care / GDP reference detected.' },
+    { id:'income-treatment-pay', name:'Treatment Pay', priority:15, matchField:'counterparty', matchType:'contains', matchValue:'Treatment Pay', category:'Income', subcategory:'Treatment finance / Treatment Pay', confidence:0.95, autoApply:true, reason:'Treatment Pay income detected.' },
+
+    { id:'cost-leca', name:'Leca Dental Laboratory', priority:20, matchField:'counterparty', matchType:'contains', matchValue:'leca dental laboratory', category:'Direct costs', subcategory:'Lab bills', confidence:0.99, autoApply:true, reason:'Known lab supplier.' },
+    { id:'cost-swift-lab', name:'Swift Dental Lab', priority:21, matchField:'counterparty', matchType:'contains', matchValue:'swift dental lab', category:'Direct costs', subcategory:'Lab bills', confidence:0.99, autoApply:true, reason:'Known lab supplier.' },
+    { id:'cost-evolve', name:'Evolve Denture Studio', priority:22, matchField:'counterparty', matchType:'contains', matchValue:'evolve denture studio', category:'Direct costs', subcategory:'Lab bills', confidence:0.95, autoApply:true, reason:'Known denture/lab supplier.' },
+    { id:'cost-advanced-lab', name:'Advanced Dental Laboratories', priority:23, matchField:'counterparty', matchType:'contains', matchValue:'advanced dental laboratories', category:'Direct costs', subcategory:'Lab bills', confidence:0.95, autoApply:true, reason:'Known lab supplier.' },
+    { id:'cost-henry-schein', name:'Henry Schein', priority:24, matchField:'counterparty', matchType:'contains', matchValue:'henry schein', category:'Direct costs', subcategory:'Materials / clinical supplies', confidence:0.95, autoApply:true, reason:'Known dental materials supplier.' },
+
+    { id:'op-google-ads', name:'Google Ads', priority:30, matchField:'counterparty', matchType:'contains', matchValue:'google ads', category:'Operating costs', subcategory:'Marketing - Google', confidence:0.99, autoApply:true, reason:'Google Ads marketing spend detected.' },
+    { id:'op-meta-ads', name:'Facebook/Meta Ads', priority:31, matchField:'description', matchType:'contains', matchValue:'Meta', category:'Operating costs', subcategory:'Marketing - Facebook / Meta', confidence:0.98, autoApply:true, reason:'Facebook/Meta advertising detected.' },
+    { id:'op-adtivity', name:'Adtivity', priority:32, matchField:'counterparty', matchType:'contains', matchValue:'Adtivity', category:'Operating costs', subcategory:'Marketing - Other', confidence:0.95, autoApply:true, reason:'Known marketing supplier.' },
+
+    { id:'tax-hmrc', name:'HMRC', priority:40, matchField:'counterparty', matchType:'contains', matchValue:'HMRC', category:'Finance / tax', subcategory:'HMRC PAYE / tax', confidence:0.99, autoApply:true, reason:'HMRC payment detected.' },
+    { id:'tax-close-brothers', name:'Close Brothers', priority:41, matchField:'counterparty', matchType:'contains', matchValue:'CLOSE BROTHERS', category:'Finance / tax', subcategory:'Lease payments', confidence:0.99, autoApply:true, reason:'Known finance/lease supplier.' },
+    { id:'tax-wise-fee', name:'Wise fee', priority:42, matchField:'transferWiseId', matchType:'starts_with', matchValue:'FEE', category:'Finance / tax', subcategory:'Wise charges', confidence:0.99, autoApply:true, reason:'Wise fee detected.' },
+
+    { id:'review-amazon', name:'Amazon ambiguous supplier', priority:70, matchField:'counterparty', matchType:'contains', matchValue:'Amazon', category:'Needs Review', subcategory:'Ambiguous supplier', confidence:0.60, autoApply:false, reason:'Amazon may be business or personal spend.', needsReviewReason:'Amazon may be business supplies or personal spend. Confirm category.' },
+    { id:'review-ebay', name:'eBay ambiguous supplier', priority:71, matchField:'counterparty', matchType:'contains', matchValue:'eBay', category:'Needs Review', subcategory:'Ambiguous supplier', confidence:0.60, autoApply:false, reason:'eBay may be business or personal spend.', needsReviewReason:'eBay may be business supplies or personal spend. Confirm category.' },
+    { id:'review-salary', name:'Salary reference', priority:72, matchField:'paymentReference', matchType:'contains', matchValue:'Salary', category:'Needs Review', subcategory:'Unclear staff / associate payment', confidence:0.70, autoApply:false, reason:'Salary/clinical payment reference found.', needsReviewReason:'Salary/clinical payment reference found but payee role must be confirmed.' },
+
+    { id:'review-card-refund', name:'Card refund/reversal', priority:80, matchField:'transactionType', matchType:'exact', matchValue:'Card refund/reversal', category:'Refunds / reversals', subcategory:'Card refunds / reversals', confidence:0.85, autoApply:false, reason:'Positive card transaction likely refund/reversal.', needsReviewReason:'Positive card transaction likely refund/reversal, confirm original category.' }
+  ];
+
+  // 3) State
+  let appState = { batches: [], activeBatchId: null };
+
+  // 4) Utilities
+  const byId = (id) => document.getElementById(id);
+  const formatCurrency = (n) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(Number(n || 0));
+  const pad = (n) => String(n).padStart(2, '0');
+  const toUkDate = (iso) => {
+    if (!iso) return '—';
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return `${iso.slice(8,10)} ${months[Number(iso.slice(5,7)) - 1]} ${iso.slice(0,4)}`;
+  };
+
+  // 5) Storage
+  function clearPrototypeStorageKeys() {
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i) || '';
+      if (PROTOTYPE_PREFIXES.some(prefix => key.toLowerCase().startsWith(prefix.toLowerCase())) || key.includes('bridgeStreetWisePrototypeV1')) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach(key => localStorage.removeItem(key));
+  }
+
+  function loadState() {
+    try {
+      appState = JSON.parse(localStorage.getItem(STORAGE_KEY)) || { batches: [], activeBatchId: null };
+    } catch {
+      appState = { batches: [], activeBatchId: null };
+    }
+  }
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+  }
+
+  function initStorageVersion() {
+    const savedVersion = localStorage.getItem(STORAGE_VERSION_KEY);
+    if (savedVersion !== STORAGE_VERSION) {
+      clearPrototypeStorageKeys();
+      localStorage.setItem(STORAGE_VERSION_KEY, STORAGE_VERSION);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ batches: [], activeBatchId: null }));
+      showUploadMessage('Old prototype data was cleared because the app was updated. Please re-upload your Wise CSV.', 'ok');
+    }
+    loadState();
+  }
+
+  // 6) CSV + Date parsing
+  function parseCsv(text) {
+    const rows = [];
+    let row = [];
+    let value = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      const next = text[i + 1];
+
+      if (inQuotes) {
+        if (c === '"' && next === '"') {
+          value += '"';
+          i++;
+        } else if (c === '"') {
+          inQuotes = false;
+        } else {
+          value += c;
+        }
+      } else {
+        if (c === '"') {
+          inQuotes = true;
+        } else if (c === ',') {
+          row.push(value);
+          value = '';
+        } else if (c === '\n') {
+          row.push(value);
+          rows.push(row);
+          row = [];
+          value = '';
+        } else if (c === '\r') {
+          // skip
+        } else {
+          value += c;
+        }
+      }
+    }
+
+    row.push(value);
+    rows.push(row);
+
+    return rows.filter(r => !(r.length === 1 && r[0] === ''));
+  }
+
+  function isValidDate(y, m, d) {
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }
+
+  function parseWiseDateToIso(raw) {
+    const value = String(raw || '').trim();
+    if (!value) return null;
+
+    const datePart = value.split(/[T\s]/)[0];
+    let match;
+
+    // YYYY-MM-DD
+    match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+    if (match) {
+      const y = Number(match[1]);
+      const m = Number(match[2]);
+      const d = Number(match[3]);
+      if (isValidDate(y, m, d)) return `${y}-${pad(m)}-${pad(d)}`;
+      return null;
+    }
+
+    // DD/MM/YYYY
+    match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(datePart);
+    if (match) {
+      const d = Number(match[1]);
+      const m = Number(match[2]);
+      const y = Number(match[3]);
+      if (isValidDate(y, m, d)) return `${y}-${pad(m)}-${pad(d)}`;
+      return null;
+    }
+
+    // DD-MM-YYYY
+    match = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(datePart);
+    if (match) {
+      const d = Number(match[1]);
+      const m = Number(match[2]);
+      const y = Number(match[3]);
+      if (isValidDate(y, m, d)) return `${y}-${pad(m)}-${pad(d)}`;
+      return null;
+    }
+
+    return null;
+  }
+
+  function parseAmount(raw) {
+    if (raw === null || raw === undefined || String(raw).trim() === '') return NaN;
+    return Number(String(raw).replace(/,/g, '').trim());
+  }
+
+  function parseFilenamePeriod(filename) {
+    const m = /(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})/.exec(filename || '');
+    if (!m) return null;
+    return { start: m[1], end: m[2] };
+  }
+
+  // 7) Normalisation
+  function normaliseRow(rawRow, filename, batchId, repeatedIds, mismatchFlag) {
+    const v = rawRow.values;
+    const transferWiseId = (v['TransferWise ID'] || '').trim();
+    const amount = parseAmount(v['Amount']);
+    const isoDate = parseWiseDateToIso(v['Date']);
+
+    const moneyIn = Number.isFinite(amount) && amount > 0 ? amount : 0;
+    const moneyOut = Number.isFinite(amount) && amount < 0 ? Math.abs(amount) : 0;
+
+    const description = (v['Description'] || '').trim();
+    const payerName = (v['Payer Name'] || '').trim();
+    const payeeName = (v['Payee Name'] || '').trim();
+    const merchant = (v['Merchant'] || '').trim();
+    const cardHolder = (v['Card Holder Full Name'] || '').trim();
+
+    let counterparty = '';
+    if (transferWiseId.startsWith('CARD') && merchant) counterparty = merchant;
+    else if (amount > 0 && payerName) counterparty = payerName;
+    else if (amount < 0 && payeeName) counterparty = payeeName;
+    else if (payeeName) counterparty = payeeName;
+    else if (payerName) counterparty = payerName;
+    else if (merchant) counterparty = merchant;
+    else counterparty = description;
+
+    let transactionType = 'Other';
+    if (transferWiseId.startsWith('CARD') && amount > 0) transactionType = 'Card refund/reversal';
+    else if (transferWiseId.startsWith('CARD')) transactionType = 'Card transaction';
+    else if (transferWiseId.startsWith('TRANSFER') && amount > 0) transactionType = 'Incoming transfer';
+    else if (transferWiseId.startsWith('TRANSFER') && amount < 0) transactionType = 'Outgoing transfer';
+    else if (transferWiseId.startsWith('DIRECT_DEBIT')) transactionType = 'Direct debit';
+    else if (transferWiseId.startsWith('FEE') || description.includes('Wise Charges')) transactionType = 'Wise fee';
+    else if (description.includes('Card Cashback')) transactionType = 'Cashback';
+
+    const flags = [];
+    if (repeatedIds.includes(transferWiseId)) flags.push('repeated_id_flag');
+    if (transferWiseId.startsWith('CARD') && amount > 0) flags.push('possible_refund_reversal');
+    if (mismatchFlag) flags.push('date_filename_mismatch');
+
+    const missingCore = CORE_REQUIRED_ROW_FIELDS.some(field => String(v[field] ?? '').trim() === '');
+    if (missingCore) flags.push('missing_core_values');
+    if (!Number.isFinite(amount)) flags.push('invalid_amount');
+    if (!isoDate) flags.push('missing_date');
+
+    return {
+      csvRowNumber: rawRow.csvRowNumber,
+      dateDisplay: toUkDate(isoDate),
+      isoDate,
+      transferWiseId,
+      amount: Number.isFinite(amount) ? amount : 0,
+      moneyIn,
+      moneyOut,
+      currency: v['Currency'] || '',
+      runningBalance: v['Running Balance'] || '',
+      description,
+      paymentReference: v['Payment Reference'] || '',
+      payerName,
+      payeeName,
+      merchant,
+      cardHolder,
+      cardLastFourDigits: v['Card Last Four Digits'] || '',
+      counterparty,
+      transactionType,
+      sourceFilename: filename,
+      importBatchId: batchId,
+      flags
+    };
+  }
+
+  // 8) Categorisation engine
+  function transactionFieldValue(row, field) {
+    const map = {
+      counterparty: row.counterparty,
+      paymentReference: row.paymentReference,
+      description: row.description,
+      transferWiseId: row.transferWiseId,
+      transactionType: row.transactionType,
+      cardHolder: row.cardHolder,
+      payerName: row.payerName,
+      payeeName: row.payeeName,
+      merchant: row.merchant
+    };
+    return String(map[field] || '');
+  }
+
+  function matchRule(row, rule) {
+    const value = transactionFieldValue(row, rule.matchField).toLowerCase();
+    const matchValue = String(rule.matchValue || '').toLowerCase();
+
+    if (rule.matchType === 'contains') return value.includes(matchValue);
+    if (rule.matchType === 'exact') return value === matchValue;
+    if (rule.matchType === 'starts_with') return value.startsWith(matchValue);
+
+    if (rule.matchType === 'regex') {
+      try {
+        return new RegExp(rule.matchValue, 'i').test(value);
+      } catch {
+        return false;
+      }
+    }
+
+    return false;
+  }
+
+  function categoriseRow(row) {
+    const orderedRules = [...RULES].sort((a, b) => a.priority - b.priority);
+
+    for (const rule of orderedRules) {
+      if (matchRule(row, rule)) {
+        const autoCategorised = rule.autoApply && rule.confidence >= 0.95;
+
+        return {
+          ...row,
+          category: rule.category,
+          subcategory: rule.subcategory,
+          status: autoCategorised ? 'Auto categorised' : 'Needs Review',
+          confidence: rule.confidence,
+          reason: rule.reason,
+          needsReviewReason: autoCategorised ? '' : (rule.needsReviewReason || 'Review before confirming category.'),
+          appliedRuleId: rule.id,
+          appliedRuleName: rule.name,
+          matchedField: rule.matchField,
+          matchedValue: rule.matchValue,
+          autoCategorised
+        };
+      }
+    }
+
+    return {
+      ...row,
+      category: 'Needs Review',
+      subcategory: 'Uncategorized',
+      status: 'Needs Review',
+      confidence: 0,
+      reason: 'No matching rule found.',
+      needsReviewReason: 'No matching rule found.',
+      appliedRuleId: 'default-no-match',
+      appliedRuleName: 'No match default',
+      matchedField: '-',
+      matchedValue: '-',
+      autoCategorised: false
+    };
+  }
+
+  // 9) Import processing
+  function makeBatchId() {
+    return `BATCH-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  }
+
+  function showUploadMessage(text, typeClass) {
+    byId('uploadMessage').innerHTML = `<div class="message ${typeClass}">${text}</div>`;
+  }
+
+  function importCsvFile() {
+    const file = byId('csvFile').files[0];
+    if (!file) {
+      showUploadMessage('Please choose a CSV file first.', 'err');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const matrix = parseCsv(String(reader.result || ''));
+        if (!matrix.length) {
+          showUploadMessage('Upload failed. CSV appears empty.', 'err');
+          return;
+        }
+
+        const headers = matrix[0].map(h => h.trim());
+        const missingHeaders = REQUIRED_HEADERS.filter(h => !headers.includes(h));
+        if (missingHeaders.length) {
+          showUploadMessage(`Upload failed. Missing required Wise CSV columns: ${missingHeaders.join(', ')}.`, 'err');
+          return;
+        }
+
+        const rawRows = [];
+        const missingCoreRows = [];
+        const dateValues = [];
+        const unparseableDateRows = [];
+        const idCounts = {};
+
+        for (let i = 1; i < matrix.length; i++) {
+          const data = matrix[i];
+          if (data.every(v => String(v || '').trim() === '')) continue;
+
+          const obj = {};
+          headers.forEach((h, idx) => { obj[h] = data[idx] ?? ''; });
+
+          const csvRowNumber = i + 1;
+          rawRows.push({ csvRowNumber, values: obj });
+
+          const missingCore = CORE_REQUIRED_ROW_FIELDS.filter(field => String(obj[field] ?? '').trim() === '');
+          if (missingCore.length) {
+            missingCoreRows.push({ csvRowNumber, missingFields: missingCore });
+          }
+
+          const twId = (obj['TransferWise ID'] || '').trim();
+          if (twId) idCounts[twId] = (idCounts[twId] || 0) + 1;
+
+          const iso = parseWiseDateToIso(obj['Date']);
+          if (iso) dateValues.push(iso);
+          else if (String(obj['Date'] || '').trim() !== '') unparseableDateRows.push(csvRowNumber);
+        }
+
+        const repeatedIds = Object.keys(idCounts).filter(id => idCounts[id] > 1);
+        const minDate = dateValues.length ? [...dateValues].sort()[0] : null;
+        const maxDate = dateValues.length ? [...dateValues].sort().at(-1) : null;
+
+        const filePeriod = parseFilenamePeriod(file.name);
+        const filenameMismatch = Boolean(filePeriod && minDate && maxDate && (filePeriod.start !== minDate || filePeriod.end !== maxDate));
+
+        const batchId = makeBatchId();
+        const normalisedRows = rawRows.map(row => normaliseRow(row, file.name, batchId, repeatedIds, filenameMismatch));
+        const categorisedRows = normalisedRows.map(categoriseRow);
+
+        const hasWarnings = repeatedIds.length || missingCoreRows.length || filenameMismatch || unparseableDateRows.length;
+
+        const batch = {
+          batchId,
+          filename: file.name,
+          uploadDateTime: new Date().toISOString(),
+          rowCount: rawRows.length,
+          parsedDateRangeStart: minDate,
+          parsedDateRangeEnd: maxDate,
+          expectedFilenamePeriodStart: filePeriod?.start || null,
+          expectedFilenamePeriodEnd: filePeriod?.end || null,
+          dateRangeMismatchWarning: filenameMismatch,
+          importStatus: hasWarnings ? 'completed_with_warnings' : 'completed',
+          repeatedTransferWiseIdsCount: repeatedIds.length,
+          repeatedTransferWiseIdsList: repeatedIds,
+          missingCoreRowValuesCount: missingCoreRows.length,
+          missingCoreRowValuesList: missingCoreRows,
+          unparseableDateRows,
+          rawRows,
+          normalisedRows,
+          categorisedRows
+        };
+
+        appState.batches.unshift(batch);
+        appState.activeBatchId = batchId;
+        saveState();
+        renderApp();
+        showUploadMessage('Import completed successfully.', 'ok');
+      } catch (err) {
+        showUploadMessage(`Upload failed. ${err.message}`, 'err');
+      }
+    };
+
+    reader.readAsText(file);
+  }
+
+  // 10) Get active batch
+  function getActiveBatch() {
+    return appState.batches.find(b => b.batchId === appState.activeBatchId) || appState.batches[0] || null;
+  }
+
+  // 11) Rendering helpers
+  function renderTopCards() {
+    const cards = [
+      ['Clinic', 'Bridge Street'],
+      ['Imported statements', appState.batches.length],
+      ['Raw transactions', appState.batches.reduce((sum, b) => sum + b.rowCount, 0)],
+      ['Last import status', appState.batches[0]?.importStatus || 'no imports yet']
+    ];
+
+    byId('topCards').innerHTML = cards.map(([k, v]) => `
+      <div class="card">
+        <div class="label">${k}</div>
+        <div class="value">${v}</div>
+      </div>
+    `).join('');
+  }
+
+  function renderBatchesTable() {
+    if (!appState.batches.length) {
+      byId('batchesTable').innerHTML = '<tr><td>No imported batches yet.</td></tr>';
+      return;
+    }
+
+    let html = '<thead><tr><th>Statement file</th><th>Rows</th><th>Period</th><th>Warnings</th><th>Status</th><th>Uploaded</th></tr></thead><tbody>';
+
+    appState.batches.forEach(batch => {
+      const warnings = [
+        batch.repeatedTransferWiseIdsCount ? `Repeated IDs: ${batch.repeatedTransferWiseIdsCount}` : '',
+        batch.missingCoreRowValuesCount ? `Missing core: ${batch.missingCoreRowValuesCount}` : '',
+        batch.dateRangeMismatchWarning ? 'Date mismatch' : '',
+        batch.unparseableDateRows?.length ? `Unparseable dates: ${batch.unparseableDateRows.length}` : ''
+      ].filter(Boolean).join(' | ') || 'None';
+
+      html += `
+        <tr data-batch-id="${batch.batchId}" style="cursor:pointer; ${batch.batchId === appState.activeBatchId ? 'background:#ecfeff;' : ''}">
+          <td>${batch.filename}</td>
+          <td>${batch.rowCount}</td>
+          <td>${toUkDate(batch.parsedDateRangeStart)} to ${toUkDate(batch.parsedDateRangeEnd)}</td>
+          <td>${warnings}</td>
+          <td><span class="pill ${batch.importStatus === 'completed' ? 'ok' : 'warn'}">${batch.importStatus}</span></td>
+          <td>${new Date(batch.uploadDateTime).toLocaleString('en-GB')}</td>
+        </tr>
+      `;
+    });
+
+    byId('batchesTable').innerHTML = html + '</tbody>';
+
+    [...byId('batchesTable').querySelectorAll('tr[data-batch-id]')].forEach(tr => {
+      tr.onclick = () => {
+        appState.activeBatchId = tr.dataset.batchId;
+        saveState();
+        renderApp();
+      };
+    });
+  }
+
+  function renderSummary() {
+    const b = getActiveBatch();
+    if (!b) {
+      byId('summary').innerHTML = 'No selected statement.';
+      return;
+    }
+
+    byId('summary').innerHTML = `
+      <p>
+        <strong>Filename:</strong> ${b.filename}<br>
+        <strong>Period:</strong> ${toUkDate(b.parsedDateRangeStart)} to ${toUkDate(b.parsedDateRangeEnd)}<br>
+        <strong>Row count:</strong> ${b.rowCount}<br>
+        <strong>Repeated IDs:</strong> ${b.repeatedTransferWiseIdsCount}<br>
+        <strong>Missing core values:</strong> ${b.missingCoreRowValuesCount || 0}<br>
+        <strong>Status:</strong> ${b.importStatus}<br>
+        <strong>Upload date:</strong> ${new Date(b.uploadDateTime).toLocaleString('en-GB')}<br>
+        <strong>Batch ID:</strong> ${b.batchId}
+      </p>
+    `;
+  }
+
+  function renderCategorisedView() {
+    const batch = getActiveBatch();
+    if (!batch) {
+      byId('categorisedTopCards').innerHTML = '';
+      byId('categorySummaryTable').innerHTML = '';
+      byId('categorisedTable').innerHTML = '';
+      byId('needsReviewTable').innerHTML = '';
+      return;
+    }
+
+    // batch selector
+    byId('batchSelect').innerHTML = appState.batches.map(b =>
+      `<option value="${b.batchId}" ${b.batchId === batch.batchId ? 'selected' : ''}>${b.filename}</option>`
+    ).join('');
+
+    const rows = batch.categorisedRows || [];
+
+    const categoryOptions = [...new Set(rows.map(r => r.category))];
+    const subcategoryOptions = [...new Set(rows.map(r => r.subcategory))];
+
+    const currentCategory = byId('catCategory').value || 'all';
+    const currentSubcategory = byId('catSubcategory').value || 'all';
+
+    byId('catCategory').innerHTML = '<option value="all">All categories</option>' + categoryOptions.map(c => `<option ${currentCategory === c ? 'selected' : ''}>${c}</option>`).join('');
+    byId('catSubcategory').innerHTML = '<option value="all">All subcategories</option>' + subcategoryOptions.map(s => `<option ${currentSubcategory === s ? 'selected' : ''}>${s}</option>`).join('');
+
+    const search = byId('catSearch').value.toLowerCase();
+    const categoryFilter = byId('catCategory').value;
+    const subcategoryFilter = byId('catSubcategory').value;
+    const statusFilter = byId('catStatus').value;
+    const confidenceFilter = byId('catConfidence').value;
+    const flowFilter = byId('catFlow').value;
+
+    const filteredRows = rows.filter(row => {
+      if (search && !`${row.counterparty} ${row.paymentReference} ${row.description}`.toLowerCase().includes(search)) return false;
+      if (categoryFilter !== 'all' && row.category !== categoryFilter) return false;
+      if (subcategoryFilter !== 'all' && row.subcategory !== subcategoryFilter) return false;
+      if (statusFilter !== 'all' && row.status !== statusFilter) return false;
+      if (flowFilter === 'in' && !(row.moneyIn > 0)) return false;
+      if (flowFilter === 'out' && !(row.moneyOut > 0)) return false;
+      if (confidenceFilter === 'high' && row.confidence < 0.95) return false;
+      if (confidenceFilter === 'medium' && !(row.confidence >= 0.80 && row.confidence < 0.95)) return false;
+      if (confidenceFilter === 'low' && row.confidence >= 0.80) return false;
+      return true;
+    });
+
+    // KPI cards
+    const total = rows.length;
+    const auto = rows.filter(r => r.status === 'Auto categorised').length;
+    const needsReview = rows.filter(r => r.status === 'Needs Review').length;
+    const needsReviewValue = rows.filter(r => r.status === 'Needs Review').reduce((sum, r) => sum + (r.moneyOut - r.moneyIn), 0);
+    const totalIn = rows.reduce((sum, r) => sum + r.moneyIn, 0);
+    const totalOut = rows.reduce((sum, r) => sum + r.moneyOut, 0);
+
+    const topCards = [
+      ['Total transactions', total],
+      ['Auto-categorised', auto],
+      ['Needs Review', needsReview],
+      ['Auto-categorised %', total ? `${((auto / total) * 100).toFixed(1)}%` : '0%'],
+      ['Needs Review value', formatCurrency(Math.abs(needsReviewValue))],
+      ['Total money in categorised', formatCurrency(totalIn)],
+      ['Total money out categorised', formatCurrency(totalOut)]
+    ];
+
+    byId('categorisedTopCards').innerHTML = topCards.map(([k, v]) => `
+      <div class="card"><div class="label">${k}</div><div class="value">${v}</div></div>
+    `).join('');
+
+    // Category summary
+    const summaryMap = {};
+    rows.forEach(r => {
+      const key = `${r.category}||${r.subcategory}`;
+      if (!summaryMap[key]) {
+        summaryMap[key] = { category: r.category, subcategory: r.subcategory, moneyIn: 0, moneyOut: 0, count: 0, autoCount: 0, needsReviewCount: 0 };
+      }
+      summaryMap[key].moneyIn += r.moneyIn;
+      summaryMap[key].moneyOut += r.moneyOut;
+      summaryMap[key].count += 1;
+      if (r.status === 'Auto categorised') summaryMap[key].autoCount += 1;
+      else summaryMap[key].needsReviewCount += 1;
+    });
+
+    let summaryHtml = '<thead><tr><th>Category</th><th>Subcategory</th><th class="right">Money in</th><th class="right">Money out</th><th class="right">Net</th><th>Transaction count</th><th>Auto count</th><th>Needs Review count</th></tr></thead><tbody>';
+    Object.values(summaryMap).forEach(s => {
+      summaryHtml += `
+        <tr>
+          <td>${s.category}</td>
+          <td>${s.subcategory}</td>
+          <td class="right">${formatCurrency(s.moneyIn)}</td>
+          <td class="right">${formatCurrency(s.moneyOut)}</td>
+          <td class="right">${formatCurrency(s.moneyIn - s.moneyOut)}</td>
+          <td>${s.count}</td>
+          <td>${s.autoCount}</td>
+          <td>${s.needsReviewCount}</td>
+        </tr>
+      `;
+    });
+    byId('categorySummaryTable').innerHTML = summaryHtml + '</tbody>';
+
+    // Categorised table
+    let catHtml = '<thead><tr><th></th><th>Date</th><th>Counterparty</th><th class="right">Money in</th><th class="right">Money out</th><th>Category</th><th>Subcategory</th><th>Status</th><th>Confidence</th><th>Reason</th><th>Needs Review reason</th><th>TransferWise ID</th></tr></thead><tbody>';
+
+    filteredRows.forEach((r, index) => {
+      catHtml += `
+        <tr>
+          <td><button class="btn-soft" data-expand="cat-${index}">View details</button></td>
+          <td>${r.dateDisplay}</td>
+          <td>${r.counterparty || '—'}</td>
+          <td class="right">${formatCurrency(r.moneyIn)}</td>
+          <td class="right">${formatCurrency(r.moneyOut)}</td>
+          <td><span class="pill">${r.category}</span></td>
+          <td>${r.subcategory}</td>
+          <td><span class="pill ${r.status === 'Auto categorised' ? 'ok' : 'warn'}">${r.status}</span></td>
+          <td>${r.confidence.toFixed(2)}</td>
+          <td>${r.reason}</td>
+          <td>${r.needsReviewReason || '—'}</td>
+          <td>${r.transferWiseId || '—'}</td>
+        </tr>
+        <tr id="cat-${index}" class="hidden">
+          <td colspan="12">
+            <strong>Raw description:</strong> ${r.description || '—'}<br>
+            <strong>Payment reference:</strong> ${r.paymentReference || '—'}<br>
+            <strong>Payer name:</strong> ${r.payerName || '—'}<br>
+            <strong>Payee name:</strong> ${r.payeeName || '—'}<br>
+            <strong>Merchant:</strong> ${r.merchant || '—'}<br>
+            <strong>Card holder:</strong> ${r.cardHolder || '—'}<br>
+            <strong>Transaction type:</strong> ${r.transactionType}<br>
+            <strong>Applied rule name:</strong> ${r.appliedRuleName}<br>
+            <strong>Match field:</strong> ${r.matchedField}<br>
+            <strong>Match value:</strong> ${r.matchedValue}<br>
+            <strong>Confidence:</strong> ${r.confidence}<br>
+            <strong>Reason:</strong> ${r.reason}<br>
+            <strong>Needs Review reason:</strong> ${r.needsReviewReason || '—'}<br>
+            <strong>Original amount:</strong> ${formatCurrency(r.amount)}<br>
+            <strong>Source batch:</strong> ${r.importBatchId}<br>
+            <strong>Source filename:</strong> ${r.sourceFilename}
+          </td>
+        </tr>
+      `;
+    });
+
+    byId('categorisedTable').innerHTML = catHtml + '</tbody>';
+
+    [...byId('categorisedTable').querySelectorAll('[data-expand]')].forEach(btn => {
+      btn.onclick = () => byId(btn.dataset.expand).classList.toggle('hidden');
+    });
+
+    // Needs Review table
+    const needsRows = rows.filter(r => r.status === 'Needs Review');
+    byId('needsReviewTotals').textContent = `Needs Review count: ${needsRows.length} | Needs Review value: ${formatCurrency(needsRows.reduce((sum, r) => sum + (r.moneyOut - r.moneyIn), 0))}`;
+
+    let nrHtml = '<thead><tr><th>Date</th><th>Counterparty</th><th>Amount</th><th>Suggested category</th><th>Suggested subcategory</th><th>Reason</th><th>Needs Review reason</th><th>Confidence</th><th>TransferWise ID</th></tr></thead><tbody>';
+    needsRows.forEach(r => {
+      nrHtml += `
+        <tr>
+          <td>${r.dateDisplay}</td>
+          <td>${r.counterparty || '—'}</td>
+          <td>${formatCurrency(r.amount)}</td>
+          <td>${r.category}</td>
+          <td>${r.subcategory}</td>
+          <td>${r.reason}</td>
+          <td>${r.needsReviewReason || '—'}</td>
+          <td>${r.confidence.toFixed(2)}</td>
+          <td>${r.transferWiseId || '—'}</td>
+        </tr>
+      `;
+    });
+    byId('needsReviewTable').innerHTML = nrHtml + '</tbody>';
+  }
+
+  function renderNormalisedTable() {
+    const batch = getActiveBatch();
+    if (!batch) {
+      byId('normalisedTable').innerHTML = '';
+      return;
+    }
+
+    let html = '<thead><tr><th>Date</th><th>Counterparty</th><th>Type</th><th class="right">Money in</th><th class="right">Money out</th><th>Reference</th><th>TransferWise ID</th><th>Flags</th></tr></thead><tbody>';
+    batch.normalisedRows.forEach(row => {
+      html += `
+        <tr>
+          <td>${row.dateDisplay}</td>
+          <td>${row.counterparty || '—'}</td>
+          <td>${row.transactionType}</td>
+          <td class="right">${formatCurrency(row.moneyIn)}</td>
+          <td class="right">${formatCurrency(row.moneyOut)}</td>
+          <td>${row.paymentReference || '—'}</td>
+          <td>${row.transferWiseId || '—'}</td>
+          <td>${row.flags.map(flag => `<span class="pill">${flag}</span>`).join('')}</td>
+        </tr>
+      `;
+    });
+    byId('normalisedTable').innerHTML = html + '</tbody>';
+  }
+
+  function renderRawRowsTable() {
+    const batch = getActiveBatch();
+    if (!batch) {
+      byId('rawRowsTable').innerHTML = '';
+      return;
+    }
+
+    const columns = Object.keys(batch.rawRows[0]?.values || {});
+    let html = '<thead><tr><th>CSV Row</th>' + columns.map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody>';
+
+    batch.rawRows.forEach(row => {
+      html += `<tr><td>${row.csvRowNumber}</td>${columns.map(c => `<td>${row.values[c] ?? ''}</td>`).join('')}</tr>`;
+    });
+
+    byId('rawRowsTable').innerHTML = html + '</tbody>';
+  }
+
+  function renderRulesLibrary() {
+    const html = '<thead><tr><th>Priority</th><th>Rule name</th><th>Match field</th><th>Match type</th><th>Match value</th><th>Category</th><th>Subcategory</th><th>Confidence</th><th>Auto apply</th><th>Reason</th></tr></thead><tbody>' +
+      [...RULES].sort((a, b) => a.priority - b.priority).map(rule => `
+        <tr>
+          <td>${rule.priority}</td>
+          <td>${rule.name}</td>
+          <td>${rule.matchField}</td>
+          <td>${rule.matchType}</td>
+          <td>${rule.matchValue}</td>
+          <td>${rule.category}</td>
+          <td>${rule.subcategory}</td>
+          <td>${rule.confidence.toFixed(2)}</td>
+          <td>${rule.autoApply ? 'Yes' : 'No'}</td>
+          <td>${rule.reason}</td>
+        </tr>
+      `).join('') + '</tbody>';
+
+    byId('rulesTable').innerHTML = html;
+  }
+
+  function renderDebug() {
+    const batch = getActiveBatch();
+    byId('debugJson').textContent = batch ? JSON.stringify(batch, null, 2) : 'No selected statement.';
+  }
+
+  function renderApp() {
+    renderTopCards();
+    renderBatchesTable();
+    renderSummary();
+    renderCategorisedView();
+    renderNormalisedTable();
+    renderRawRowsTable();
+    renderRulesLibrary();
+    renderDebug();
+  }
+
+  // 12) Reset
+  function resetDemoData() {
+    if (!confirm('Are you sure you want to reset demo data? This will clear all prototype data.')) return;
+    clearPrototypeStorageKeys();
+    localStorage.setItem(STORAGE_VERSION_KEY, STORAGE_VERSION);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ batches: [], activeBatchId: null }));
+    loadState();
+    renderApp();
+    showUploadMessage('Demo data reset completed.', 'ok');
+  }
+
+  // 13) Event wiring
+  function wireEvents() {
+    byId('importBtn').onclick = importCsvFile;
+    byId('resetBtn').onclick = resetDemoData;
+
+    byId('batchSelect').onchange = (e) => {
+      appState.activeBatchId = e.target.value;
+      saveState();
+      renderApp();
+    };
+
+    ['catSearch','catCategory','catSubcategory','catStatus','catConfidence','catFlow'].forEach(id => {
+      byId(id).addEventListener('input', renderCategorisedView);
+    });
+
+    byId('clearCatFilters').onclick = () => {
+      byId('catSearch').value = '';
+      byId('catCategory').value = 'all';
+      byId('catSubcategory').value = 'all';
+      byId('catStatus').value = 'all';
+      byId('catConfidence').value = 'all';
+      byId('catFlow').value = 'all';
+      renderCategorisedView();
+    };
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        ['categorisedTab','needsReviewTab','normalisedTab','rawRowsTab','rulesTab','debugTab','futureTab'].forEach(id => byId(id).classList.add('hidden'));
+        byId(btn.dataset.tab).classList.remove('hidden');
+      };
+    });
+  }
+
+  // App init
+  initStorageVersion();
+  wireEvents();
+  renderApp();
+</script>
+</body>
+</html>
